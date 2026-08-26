@@ -8,7 +8,7 @@ import random
 st.set_page_config(
     page_title="Verificador Nutricional — Diabetes",
     page_icon="🩺",
-    layout="centered",
+    layout="wide",
 )
 
 # ─────────────────────────────────────────────
@@ -88,50 +88,8 @@ def classificar_mock(texto: str):
     }
 
 
-# ─────────────────────────────────────────────
-# Cabeçalho
-# ─────────────────────────────────────────────
-st.title("🩺 Verificador Nutricional para Diabetes")
-st.caption(
-    "Protótipo de interface — Equipe Berkanan · Sistemas de Machine Learning 2026/02"
-)
-st.info(
-    "⚠️ Este chatbot **não substitui** orientação médica ou nutricional profissional. "
-    "Ele apenas verifica informações compartilhadas com base em fontes científicas.",
-    icon="ℹ️",
-)
-
-st.divider()
-
-# ─────────────────────────────────────────────
-# Histórico de conversa (estado de sessão)
-# ─────────────────────────────────────────────
-if "historico" not in st.session_state:
-    st.session_state.historico = []
-
-# ─────────────────────────────────────────────
-# Campo de entrada
-# ─────────────────────────────────────────────
-with st.form("form_verificacao", clear_on_submit=True):
-    texto_usuario = st.text_area(
-        "Cole ou digite a afirmação que você quer verificar:",
-        placeholder='Ex.: "Canela cura diabetes" ou "Comer batata doce ajuda a controlar a glicose"',
-        height=100,
-    )
-    enviado = st.form_submit_button("Verificar informação", type="primary")
-
-if enviado and texto_usuario.strip():
-    with st.spinner("Analisando a afirmação e buscando fontes confiáveis..."):
-        resultado = classificar_mock(texto_usuario)
-    st.session_state.historico.append((texto_usuario, resultado))
-elif enviado:
-    st.warning("Digite uma afirmação antes de enviar.")
-
-# ─────────────────────────────────────────────
-# Exibição dos resultados (mais recente primeiro)
-# ─────────────────────────────────────────────
-for texto, resultado in reversed(st.session_state.historico):
-    st.divider()
+def renderizar_resultado(texto: str, resultado: dict):
+    """Renderiza o bloco de classificação + explicação + fontes de uma consulta."""
     st.markdown(f"**Você perguntou:** {texto}")
 
     info_classe = CLASSES[resultado["classe"]]
@@ -163,17 +121,91 @@ for texto, resultado in reversed(st.session_state.historico):
     if not resultado["fontes"] and not resultado["alerta_clinico"]:
         st.caption("Nenhuma fonte específica retornada para esta consulta.")
 
+
 # ─────────────────────────────────────────────
-# Rodapé / controles
+# Estado de sessão
 # ─────────────────────────────────────────────
-st.divider()
-col1, col2 = st.columns([1, 3])
-with col1:
-    if st.button("🗑️ Limpar conversa"):
-        st.session_state.historico = []
+if "historico" not in st.session_state:
+    st.session_state.historico = []  # lista de dicts: {"texto": ..., "resultado": ...}
+
+if "indice_ativo" not in st.session_state:
+    st.session_state.indice_ativo = None  # None = tela de "nova verificação"
+
+# ─────────────────────────────────────────────
+# Sidebar — histórico de conversas (estilo Claude)
+# ─────────────────────────────────────────────
+with st.sidebar:
+    st.markdown("### 🩺 Verificador Nutricional")
+    st.caption("Equipe Berkanan · SML 2026/02")
+
+    if st.button("➕ Nova verificação", use_container_width=True, type="primary"):
+        st.session_state.indice_ativo = None
         st.rerun()
-with col2:
-    st.caption(
-        "Interface de teste — respostas simuladas (mock). "
-        "Substitua `classificar_mock()` pela chamada real à API do backend."
-    )
+
+    st.divider()
+    st.markdown("**Histórico**")
+
+    if not st.session_state.historico:
+        st.caption("Nenhuma verificação ainda.")
+    else:
+        # mais recente primeiro
+        for i in reversed(range(len(st.session_state.historico))):
+            item = st.session_state.historico[i]
+            rotulo_curto = item["texto"].strip().replace("\n", " ")
+            if len(rotulo_curto) > 40:
+                rotulo_curto = rotulo_curto[:40] + "…"
+
+            selecionado = st.session_state.indice_ativo == i
+            if st.button(
+                f"{'▸ ' if selecionado else ''}{rotulo_curto}",
+                key=f"hist_{i}",
+                use_container_width=True,
+                type="secondary" if not selecionado else "primary",
+            ):
+                st.session_state.indice_ativo = i
+                st.rerun()
+
+        st.divider()
+        if st.button("🗑️ Limpar histórico", use_container_width=True):
+            st.session_state.historico = []
+            st.session_state.indice_ativo = None
+            st.rerun()
+
+# ─────────────────────────────────────────────
+# Área principal
+# ─────────────────────────────────────────────
+st.info(
+    "⚠️ Este chatbot **não substitui** orientação médica ou nutricional profissional. "
+    "Ele apenas verifica informações compartilhadas com base em fontes científicas.",
+    icon="ℹ️",
+)
+
+if st.session_state.indice_ativo is not None:
+    # ── Visualizando um item do histórico ──
+    item = st.session_state.historico[st.session_state.indice_ativo]
+    renderizar_resultado(item["texto"], item["resultado"])
+
+else:
+    # ── Tela de nova verificação ──
+    with st.form("form_verificacao", clear_on_submit=True):
+        texto_usuario = st.text_area(
+            "Cole ou digite a afirmação que você quer verificar:",
+            placeholder='Ex.: "Canela cura diabetes" ou "Comer batata doce ajuda a controlar a glicose"',
+            height=100,
+        )
+        enviado = st.form_submit_button("Verificar informação", type="primary")
+
+    if enviado and texto_usuario.strip():
+        with st.spinner("Analisando a afirmação e buscando fontes confiáveis..."):
+            resultado = classificar_mock(texto_usuario)
+        st.session_state.historico.append({"texto": texto_usuario, "resultado": resultado})
+        st.session_state.indice_ativo = len(st.session_state.historico) - 1
+        st.rerun()
+    elif enviado:
+        st.warning("Digite uma afirmação antes de enviar.")
+
+st.divider()
+st.caption(
+    "Interface de teste — respostas simuladas (mock). "
+    "Substitua `classificar_mock()` pela chamada real à API do backend."
+)
